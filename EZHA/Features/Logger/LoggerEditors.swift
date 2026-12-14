@@ -59,22 +59,33 @@ struct LoggerReviewItem: View {
   var body: some View {
     let macros = model.macros(for: item)
     VStack(alignment: .leading, spacing: 8) {
-      // One row: the name toggles Nutrition details, the portion control is on the trailing side.
-      // At accessibility sizes the control moves under the name.
-      let stacked = dynamicTypeSize.isAccessibilitySize
+      let stacked = dynamicTypeSize >= .xxLarge
       let rowLayout =
         stacked
-        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-        : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
       rowLayout {
+        Text(item.loggerDisplayName)
+          .font(.title3.weight(.semibold))
+          .frame(maxWidth: .infinity, alignment: .leading)
+        KcalText(value: macros.calories)
+          .font(.body.weight(.medium))
+          .fixedSize(horizontal: !stacked, vertical: true)
+      }
+      .accessibilityHidden(true)
+      let controls =
+        stacked
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+        : AnyLayout(HStackLayout(spacing: 8))
+      controls {
         nameToggle(macros)
         GramsField(
           text: Binding(get: { item.gramsText }, set: { model.setGrams(item.id, $0) }),
           onStep: step, onFocusLost: commitGrams, unit: item.unit.label,
           accessibilityName: String(
-            localized: "Portion of \(item.loggerDisplayName) in \(item.unit.spokenName)")
+            localized: "Portion of \(item.loggerDisplayName) in \(item.unit.spokenName)"),
+          grouped: true
         )
-        .fixedSize()
       }
 
       if let served = item.servedAmount {
@@ -90,26 +101,26 @@ struct LoggerReviewItem: View {
       if (model.state.nutritionEdits?[item.id] ?? [:]).contains(where: {
         LoggerModel.nutritionEditError(field: $0.key, text: $0.value) != nil
       }) && !isExpanded {
-        Text("Tap the food name to correct a value.")
+        Text("Open Nutrition to correct a value.")
           .font(.footnote)
           .foregroundStyle(Color.danger)
       }
 
       if let reviewLabel {
         NavigationLink(value: LoggerDestination.food(item.id)) {
-          HStack(spacing: 12) {
-            Text(reviewLabel)
-              .font(.subheadline)
+          controls {
+            Label(reviewLabel, systemImage: "questionmark.circle")
+              .font(.subheadline.weight(.medium))
               .foregroundStyle(.primary)
               .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Adjust")
-              .font(.subheadline)
+            Text(stacked ? "Adjust (optional)" : "Adjust")
+              .font(.subheadline.weight(.semibold))
               .foregroundStyle(Color.brandPrimary)
-            Image(systemName: "chevron.right")
-              .font(.footnote.weight(.semibold))
-              .foregroundStyle(.secondary)
           }
+          .padding(.horizontal, 12)
+          .padding(.vertical, 8)
           .frame(minHeight: 44)
+          .background(Color.orange.opacity(0.12), in: .rect(cornerRadius: 14))
           .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -163,7 +174,6 @@ struct LoggerReviewItem: View {
     }
   }
 
-  /// "Greek yogurt ⌄" over "60 kcal · P 10g · C 4g · F 0g". Tap to show or hide Nutrition details.
   /// Restaurant meals: what was served and what is left, so the logged amount reads as eaten.
   private func servedLine(_ served: Double) -> some View {
     let left = LogItemMath.validGrams(item.gramsText).map { max(0, served - $0) } ?? 0
@@ -180,35 +190,20 @@ struct LoggerReviewItem: View {
     .accessibilityIdentifier("servedAmount\(index)")
   }
 
+  /// Announce the name and nutrients once, with the disclosure control.
   private func nameToggle(_ macros: MacroTotals) -> some View {
     let kcal = Macros.format(macros.calories, maxFractionDigits: 0)
     let protein = Macros.format(macros.protein, maxFractionDigits: 0)
     let carbs = Macros.format(macros.carbs, maxFractionDigits: 0)
     let fat = Macros.format(macros.fat, maxFractionDigits: 0)
-    let chevron = Text(Image(systemName: isExpanded ? "chevron.up" : "chevron.down"))
-      .font(.caption.weight(.semibold))
-      .foregroundStyle(.secondary)
     return Button(action: onToggle) {
-      VStack(alignment: .leading, spacing: 2) {
-        // No line limit: a truncated name would also cut off the chevron.
-        Text("\(item.loggerDisplayName) \(chevron)")
-          .font(.headline)
-          .multilineTextAlignment(.leading)
-          // The chevron has no spoken text; without this the label ends in a stray space.
-          .accessibilityLabel(item.loggerDisplayName)
-        // One line when it fits, else kcal above the macros, never a break inside the macros.
-        ViewThatFits(in: .horizontal) {
-          Text(verbatim: "\(kcal) kcal · P \(protein)g · C \(carbs)g · F \(fat)g")
-          VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: "\(kcal) kcal")
-            Text(verbatim: "P \(protein)g · C \(carbs)g · F \(fat)g")
-          }
-        }
-        .font(.footnote)
-        .fontDesign(.rounded)
-        .monospacedDigit()
-        .foregroundStyle(.secondary)
+      HStack(spacing: 6) {
+        Text(dynamicTypeSize.isAccessibilitySize ? "Nutrition details" : "Nutrition")
+        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+          .font(.caption.weight(.semibold))
       }
+      .font(.subheadline.weight(.medium))
+      .foregroundStyle(.secondary)
       .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
       .contentShape(.rect)
     }

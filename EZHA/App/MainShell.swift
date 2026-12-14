@@ -77,8 +77,10 @@ struct MainShell: View {
     let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
     let color = UIColor(Color.brandPrimary).resolvedColor(with: traits)
     return UIImage(
-      systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(weight: .semibold))?
-      .withTintColor(color, renderingMode: .alwaysOriginal) ?? UIImage()
+      systemName: "plus.circle.fill",
+      withConfiguration: UIImage.SymbolConfiguration(paletteColors: [
+        colorScheme == .dark ? .black : .white, color,
+      ]))?.withRenderingMode(.alwaysOriginal) ?? UIImage()
   }
 
   private func openLogger(_ date: DateKey? = nil) {

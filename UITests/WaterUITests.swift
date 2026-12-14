@@ -48,6 +48,21 @@ final class WaterUITests: HarnessTestCase {
     XCTAssertTrue(app.buttons["waterEntriesButton"].label.contains("4"))
   }
 
+  func testQuickAddStaysVisibleWhileRefreshing() {
+    launch("todayWaterSlowRefresh")
+    let add = app.buttons["waterQuickAdd0"]
+    XCTAssertTrue(add.waitForExistence(timeout: 10))
+    add.tap()
+    XCTAssertTrue(waitForSummary(amount: "1500"))
+    let summary = app.descendants(matching: .any)["waterSummary"]
+    let reverted = expectation(
+      for: NSPredicate(format: "label MATCHES %@", "^1.?250\\D.*"), evaluatedWith: summary)
+    reverted.isInverted = true
+    wait(for: [reverted], timeout: 4.5)
+    XCTAssertTrue(waitForSummary(amount: "1500"))
+    capture("water-after-refresh")
+  }
+
   func testOfflineQuickAddWaitsToSync() {
     launch("todayWaterOffline")
     let add = app.buttons["waterQuickAdd1"]

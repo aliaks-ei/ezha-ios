@@ -331,12 +331,18 @@ enum LoggerFixtures {
         bundle.date = date
         bundle.waterTargetMl = target
         bundle.water = water.all()
+        if scenario == "todayWaterSlowRefresh", bundle.water.count > 4 {
+          try await Task.sleep(for: .seconds(3))
+        }
         return bundle
       }
       if scenario == "todayWaterOffline" {
         clients.day.saveWater = { _ in throw URLError(.notConnectedToInternet) }
       } else {
-        clients.day.saveWater = { water.save($0) }
+        clients.day.saveWater = { entry in
+          if scenario == "todayWaterSlowRefresh" { try await Task.sleep(for: .seconds(1)) }
+          water.save(entry)
+        }
         clients.day.deleteWater = { water.delete($0) }
       }
     }

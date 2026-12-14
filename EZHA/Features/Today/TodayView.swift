@@ -16,7 +16,7 @@ struct TodayView: View {
         .id(date)
         .background {
           // One full-screen layer, so the bar area and the content share the same gradient.
-          BrandBackground(intensity: 0.18)
+          Color.brandPrimary.opacity(0.10)
             .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .center))
             .background(Color.canvas)
             .ignoresSafeArea()
@@ -148,6 +148,7 @@ private struct DayContent: View {
             TargetButton(bundle: bundle, isToday: isToday) { isTargetSheetPresented = true }
           }
         }
+        .listRowBackground(Color.clear)
         waterSection(bundle)
         entriesSection(bundle)
       } else if state == .loading || state == .idle {
@@ -209,9 +210,9 @@ private struct DayContent: View {
           Task { await WaterActions.add(entry, appModel: appModel) }
         },
         addOther: { isWaterEntryPresented = true },
-        setTarget: { isWaterTargetPresented = true })
-    } header: {
-      WaterHeader(count: bundle.water.count) { isWaterListPresented = true }
+        setTarget: { isWaterTargetPresented = true },
+        entryCount: bundle.water.count,
+        showEntries: { isWaterListPresented = true })
     }
   }
 
@@ -256,7 +257,11 @@ private struct DayContent: View {
         }
       }
     } header: {
-      EntriesHeader(eaten: bundle.entries.isEmpty ? nil : bundle.totals.calories)
+      Text("Logged meals")
+        .font(.title2.bold())
+        .fontDesign(.rounded)
+        .foregroundStyle(Color.primary)
+        .textCase(nil)
     } footer: {
       if pending > 0 {
         Text(
@@ -282,7 +287,7 @@ private struct DayContent: View {
   }
 }
 
-/// "◎ Basic · 2,100 kcal ›". Opens the target sheet.
+/// Opens the target sheet.
 private struct TargetButton: View {
   var bundle: DayBundle
   var isToday: Bool
@@ -293,14 +298,11 @@ private struct TargetButton: View {
     let kcal = bundle.goals.calories.formatted(.number.precision(.fractionLength(0)))
     Button(action: action) {
       HStack(spacing: 8) {
-        Image(systemName: "target")
-          .foregroundStyle(Color.brandPrimary)
-          .accessibilityHidden(true)
-        Text("\(name) · \(kcal) kcal")
+        Text(name)
           .fontWeight(.semibold)
           .fontDesign(.rounded)
           .monospacedDigit()
-          .foregroundStyle(Color.primary)
+          .foregroundStyle(Color.brandPrimary)
           .lineLimit(3)
         Image(systemName: "chevron.right")
           .font(.footnote.weight(.semibold))
@@ -321,41 +323,95 @@ private struct TargetButton: View {
   }
 }
 
-/// Header, then the ring and three bars. Side by side when there is room, stacked otherwise.
-/// With `fiber`, a fiber line closes the card.
+/// Show what remains first. Intake ratios and fiber are available on demand.
 struct SummaryCard<Header: View>: View {
   var goals: MacroTotals
   var totals: MacroTotals
   var fiber: FiberSummary?
   @ViewBuilder var header: Header
+  @ScaledMetric(relativeTo: .largeTitle) private var balanceSize: CGFloat = 54
+  @State private var expanded = false
+  @Environment(\.dynamicTypeSize) private var size
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      header
+    VStack(alignment: .leading, spacing: 12) {
+      let status = Macros.calorieStatus(goal: goals.calories, eaten: totals.calories)
+      let value = goals.calories > 0 ? status.value : totals.calories
+      let unit: LocalizedStringKey =
+        goals.calories <= 0 ? "kcal eaten" : status.isOver ? "kcal over" : "kcal left"
+      let number = Text(value, format: .number.precision(.fractionLength(0)))
+        .font(.system(size: balanceSize, weight: .bold, design: .rounded))
+        .monospacedDigit()
+        .contentTransition(.numericText(value: value))
+      let label = Text(unit).font(.title3.weight(.medium)).foregroundStyle(.secondary)
       ViewThatFits(in: .horizontal) {
-        HStack(spacing: 20) {
-          MacroRing(goal: goals.calories, eaten: totals.calories, diameter: 124)
-          bars.frame(minWidth: 170)
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+          number
+          label
         }
-        VStack(spacing: 20) {
-          MacroRing(goal: goals.calories, eaten: totals.calories)
-          bars
+        VStack(alignment: .leading) {
+          number
+          label
         }
       }
-      .frame(maxWidth: .infinity)
-      if let fiber {
-        FiberLine(summary: fiber).padding(.top, 8)
-      }
-    }
-    .padding(.bottom, 8)
-  }
+      .accessibilityElement(children: .combine)
+      .accessibilityIdentifier("calorieBalance")
 
-  private var bars: some View {
-    VStack(spacing: 12) {
-      MacroBar(title: "Protein", goal: goals.protein, eaten: totals.protein, color: .brandSecondary)
-      MacroBar(title: "Carbs", goal: goals.carbs, eaten: totals.carbs, color: .brandAccent)
-      MacroBar(title: "Fat", goal: goals.fat, eaten: totals.fat, color: .brandPrimary)
+      let line =
+        size.isAccessibilitySize
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+        : AnyLayout(HStackLayout(spacing: 12))
+      line {
+        if goals.calories > 0 {
+          Text(
+            "\(totals.calories, format: .number.precision(.fractionLength(0))) of \(goals.calories, format: .number.precision(.fractionLength(0))) kcal eaten"
+          )
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
+        }
+        if !size.isAccessibilitySize { Spacer(minLength: 0) }
+        header
+      }
+      if goals.calories > 0 {
+        ProgressView(value: min(1, max(0, totals.calories / goals.calories)))
+          .tint(Color.brandPrimary)
+          .scaleEffect(x: 1, y: 2)
+          .accessibilityHidden(true)
+      }
+      let layout =
+        size >= .xxLarge
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+        : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+      layout {
+        MacroBar(
+          title: "Protein", goal: goals.protein, eaten: totals.protein, color: .brandSecondary,
+          showIntake: expanded)
+        MacroBar(
+          title: "Carbs", goal: goals.carbs, eaten: totals.carbs, color: .brandAccent,
+          showIntake: expanded)
+        MacroBar(
+          title: "Fat", goal: goals.fat, eaten: totals.fat, color: .brandPrimary,
+          showIntake: expanded)
+      }
+      .padding(.top, 12)
+      Button {
+        expanded.toggle()
+      } label: {
+        HStack {
+          Text("Nutrition details")
+          Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
+        }
+        .font(.subheadline.weight(.medium))
+        .frame(minHeight: 44)
+        .contentShape(.rect)
+      }
+      .buttonStyle(.plain)
+      .accessibilityIdentifier("todayNutrition")
+      .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+      if expanded, let fiber { FiberLine(summary: fiber) }
     }
+    .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: totals.calories)
   }
 }
 
@@ -436,51 +492,7 @@ struct FiberLine: View {
   }
 }
 
-/// "Logged meals          640 kcal eaten". The total shows only when there are meals.
-private struct EntriesHeader: View {
-  var eaten: Double?
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  var body: some View {
-    if typeSize.isAccessibilitySize {
-      VStack(alignment: .leading, spacing: 2) {
-        title
-        total
-      }
-      .textCase(nil)
-    } else {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        title
-        Spacer(minLength: 0)
-        total
-      }
-      .textCase(nil)
-    }
-  }
-
-  private var title: some View {
-    Text("Logged meals")
-      .font(.title3.weight(.semibold))
-      // Color.primary: header text is secondary by default, and `.primary` follows that.
-      .foregroundStyle(Color.primary)
-      .accessibilityAddTraits(.isHeader)
-  }
-
-  @ViewBuilder private var total: some View {
-    if let eaten {
-      let value = Text(eaten, format: .number.precision(.fractionLength(0)))
-        .fontWeight(.semibold)
-        .fontDesign(.rounded)
-        .foregroundStyle(Color.primary)
-      Text("\(value) kcal eaten")
-        .font(.subheadline)
-        .monospacedDigit()
-        .foregroundStyle(.secondary)
-    }
-  }
-}
-
-/// A logged meal: title and kcal, then macros and time. Pending rows show "Waiting to sync".
+/// A logged meal: title and kcal, then time. Pending rows show "Waiting to sync".
 /// At accessibility sizes each pair stacks, so nothing truncates.
 struct EntryRow: View {
   var entry: DayEntry
@@ -502,8 +514,6 @@ struct EntryRow: View {
           .fixedSize()
       }
       line {
-        MacroDots(macros: entry.entry.macros)
-          .frame(maxWidth: .infinity, alignment: .leading)
         if let time = entry.entry.createdAt {
           Text(time, format: .dateTime.hour().minute())
             .fontDesign(.rounded)
@@ -539,44 +549,6 @@ struct EntryRow: View {
     return Text("\(value) \(unit)")
       .fontDesign(.rounded)
       .monospacedDigit()
-  }
-}
-
-/// "● P 35 g  ● C 56 g  ● F 14 g". Dot colors match the summary card bars.
-private struct MacroDots: View {
-  var macros: MacroTotals
-  @ScaledMetric(relativeTo: .subheadline) private var dot: CGFloat = 7
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  var body: some View {
-    let layout =
-      typeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-      : AnyLayout(HStackLayout(spacing: 10))
-    layout { parts }
-      .fontDesign(.rounded)
-      .monospacedDigit()
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(
-        Text(
-          "Protein \(macros.protein, format: .number.precision(.fractionLength(0))) grams, carbs \(macros.carbs, format: .number.precision(.fractionLength(0))) grams, fat \(macros.fat, format: .number.precision(.fractionLength(0))) grams"
-        ))
-  }
-
-  @ViewBuilder private var parts: some View {
-    part("P \(macros.protein, format: .number.precision(.fractionLength(0))) g", .brandSecondary)
-    part("C \(macros.carbs, format: .number.precision(.fractionLength(0))) g", .brandAccent)
-    part("F \(macros.fat, format: .number.precision(.fractionLength(0))) g", .brandPrimary)
-  }
-
-  private func part(_ label: LocalizedStringKey, _ color: Color) -> some View {
-    HStack(spacing: 4) {
-      Circle()
-        .fill(color)
-        .frame(width: dot, height: dot)
-      Text(label)
-        .fixedSize()
-    }
   }
 }
 

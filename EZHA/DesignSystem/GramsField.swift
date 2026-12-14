@@ -10,6 +10,8 @@ struct GramsField: View {
   var step: Double = LogItemMath.stepGrams
   var accessibilityName: String = String(localized: "Portion in grams")
 
+  var grouped = false
+  @Environment(\.dynamicTypeSize) private var size
   @FocusState private var isFocused: Bool
   @State private var increments = 0
   @State private var decrements = 0
@@ -32,14 +34,16 @@ struct GramsField: View {
           .fontDesign(.rounded)
           .monospacedDigit()
           .focused($isFocused)
-          .fixedSize()
+          .fixedSize(horizontal: !grouped, vertical: true)
+          .frame(maxWidth: grouped ? (size >= .xxLarge ? 125 : 54) : nil)
           .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
           .accessibilityLabel(accessibilityName)
         Text(unit).foregroundStyle(.secondary).lineLimit(1).fixedSize()
       }
       .frame(minWidth: 44, minHeight: 44)
+      .frame(maxWidth: grouped && size >= .xxLarge ? .infinity : nil)
       .padding(.horizontal, 8)
-      .background(Color.canvas, in: .rect(cornerRadius: 8))
+      .background(grouped ? Color.clear : Color.canvas, in: .rect(cornerRadius: 8))
       .contentShape(.rect)
       .onTapGesture { isFocused = true }
       .accessibilityElement(children: .contain)
@@ -54,6 +58,8 @@ struct GramsField: View {
       .buttonRepeatBehavior(.enabled)
       .accessibilityLabel("Increase \(accessibilityName)")
     }
+    .background(grouped ? Color(.tertiarySystemFill) : Color.clear, in: .capsule)
+    .fontWeight(grouped ? .semibold : nil)
     .buttonStyle(.borderless)
     .sensoryFeedback(.increase, trigger: increments)
     .sensoryFeedback(.decrease, trigger: decrements)

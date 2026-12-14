@@ -41,16 +41,19 @@ final class LoggerUITests: HarnessTestCase {
     capture("review-large-text")
   }
 
-  /// PET-111: over a target shows "over" with an icon, and only over macros stay when compact.
+  /// Overages remain visible when the daily breakdown is collapsed.
   func testDayImpactOverTarget() {
     launch("reviewOver")
     let calories = element("dayRemaining")
     XCTAssertTrue(calories.waitForExistence(timeout: 5))
     XCTAssertEqual(calories.value as? String, "805 of 700 kilocalories, 105 over")
+    XCTAssertEqual(element("dayMacros").value as? String, "Protein 11 grams over.")
+    capture("review-over-light")
+    app.buttons["toggleDayDetails"].tap()
     let macros = element("dayMacros").value as? String ?? ""
     XCTAssertTrue(macros.hasPrefix("Protein 11 grams over."), macros)
     XCTAssertTrue(macros.contains("Carbs 70 of 120 grams."), macros)
-    capture("review-over-light")
+    capture("review-over-expanded")
     let grams = app.textFields.matching(NSPredicate(format: "label BEGINSWITH 'Portion of'"))
       .firstMatch
     XCTAssertTrue(grams.waitForExistence(timeout: 5))
@@ -76,9 +79,12 @@ final class LoggerUITests: HarnessTestCase {
     XCTAssertTrue(calories.waitForExistence(timeout: 5))
     XCTAssertEqual(
       calories.value as? String, "805 kilocalories today, 640 before this meal")
+    XCTAssertFalse(element("dayMacros").exists)
+    capture("review-no-target-light")
+    app.buttons["toggleDayDetails"].tap()
     XCTAssertEqual(
       element("dayMacros").value as? String, "Protein 71 grams. Carbs 70 grams. Fat 24 grams.")
-    capture("review-no-target-light")
+    capture("review-no-target-expanded")
     launch("reviewNoTarget", dark: true)
     capture("review-no-target-dark")
     launch("reviewNoTarget", large: true)
@@ -158,8 +164,8 @@ final class LoggerUITests: HarnessTestCase {
     XCTAssertTrue(element("reviewTotal").label.contains("399 kcal"))
   }
 
-  /// PET-112: name and portion share one row; the name toggles Nutrition details.
-  func testCompactFoodRowNameAndPortionOnOneRow() {
+  /// Nutrition and portion controls share one row unless larger type needs more room.
+  func testNutritionAndPortionLayout() {
     let portion = { (index: Int) in
       self.app.textFields.matching(NSPredicate(format: "label BEGINSWITH 'Portion of'"))
         .element(boundBy: index)

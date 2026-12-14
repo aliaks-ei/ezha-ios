@@ -7,6 +7,7 @@ struct MacroBar: View {
   var goal: Double
   var eaten: Double
   var color: Color
+  var showIntake = false
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var hasAppeared = false
@@ -31,35 +32,34 @@ struct MacroBar: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      // Side by side when it fits; stacked at large text sizes.
-      ViewThatFits(in: .horizontal) {
-        HStack(alignment: .firstTextBaseline) {
-          titleText.fixedSize()
-          Spacer()
-          remainingText.fixedSize()
+      titleText.foregroundStyle(.secondary)
+      if goal > 0 {
+        remainingText
+      } else {
+        Text("\(eaten, format: .number.precision(.fractionLength(0))) g eaten")
+      }
+      if goal > 0 {
+        GeometryReader { proxy in
+          let percent = Double(Macros.barPercent(eaten: eaten, target: goal)) / 100
+          ZStack(alignment: .leading) {
+            Capsule().fill(Color.track)
+            Capsule().fill(color)
+              .frame(width: proxy.size.width * (hasAppeared ? percent : 0))
+          }
         }
-        VStack(alignment: .leading, spacing: 2) {
-          titleText
-          remainingText
+        .frame(height: 6)
+        if showIntake {
+          Text(
+            "\(eaten, format: .number.precision(.fractionLength(0))) / \(goal, format: .number.precision(.fractionLength(0))) g eaten"
+          )
+          .font(.caption)
+          .fontDesign(.rounded)
+          .monospacedDigit()
+          .foregroundStyle(.secondary)
         }
       }
-      GeometryReader { proxy in
-        let percent = Double(Macros.barPercent(eaten: eaten, target: goal)) / 100
-        ZStack(alignment: .leading) {
-          Capsule().fill(Color.track)
-          Capsule().fill(color)
-            .frame(width: proxy.size.width * (hasAppeared ? percent : 0))
-        }
-      }
-      .frame(height: 8)
-      Text(
-        "\(eaten, format: .number.precision(.fractionLength(0))) / \(goal, format: .number.precision(.fractionLength(0))) g eaten"
-      )
-      .font(.caption)
-      .fontDesign(.rounded)
-      .monospacedDigit()
-      .foregroundStyle(.secondary)
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .animation(
       reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.8, bounce: 0.15), value: eaten
     )
@@ -71,9 +71,11 @@ struct MacroBar: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(title))
     .accessibilityValue(
-      Text(
-        "\(eaten, format: .number.precision(.fractionLength(0))) of \(goal, format: .number.precision(.fractionLength(0))) grams eaten. \(abs(remaining), format: .number.precision(.fractionLength(0))) \(remaining < 0 ? "over" : "left")."
-      ))
+      goal <= 0
+        ? Text("\(eaten, format: .number.precision(.fractionLength(0))) grams eaten")
+        : Text(
+          "\(eaten, format: .number.precision(.fractionLength(0))) of \(goal, format: .number.precision(.fractionLength(0))) grams eaten. \(abs(remaining), format: .number.precision(.fractionLength(0))) \(remaining < 0 ? "over" : "left")."
+        ))
   }
 }
 

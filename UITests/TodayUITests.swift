@@ -5,6 +5,20 @@ import XCTest
 final class TodayUITests: HarnessTestCase {
   private let variants = ["light", "dark", "large-text"]
 
+  func testBalanceAndNutritionDisclosure() {
+    launch("today")
+    let button = app.buttons["todayNutrition"]
+    XCTAssertTrue(button.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.descendants(matching: .any)["calorieBalance"].label.contains("kcal left"))
+    let fiber = app.descendants(matching: .any)["fiberLine"]
+    XCTAssertFalse(fiber.exists)
+    button.tap()
+    XCTAssertTrue(fiber.waitForExistence(timeout: 3))
+    capture("today-nutrition-expanded")
+    button.tap()
+    XCTAssertFalse(fiber.exists)
+  }
+
   func testMealsAppearances() {
     for variant in variants {
       launch("today", dark: variant == "dark", large: variant == "large-text")

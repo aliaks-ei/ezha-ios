@@ -39,7 +39,7 @@ struct LoggerView: View {
 
 private struct LoggerContent: View {
   @Bindable var model: LoggerModel
-  /// A compact iPhone: the day balance shows as one line.
+  /// On short screens the summary scrolls with the meal.
   var isShortSheet: Bool
   @Environment(AppModel.self) private var appModel
   @Environment(\.dismiss) private var dismiss
@@ -60,6 +60,14 @@ private struct LoggerContent: View {
   @FocusState private var isTextFocused: Bool
   @State private var isKeyboardVisible = false
 
+  private var scrollSummary: Bool {
+    dynamicTypeSize >= .xxLarge || isShortSheet
+  }
+
+  private var sheetColor: Color {
+    colorScheme == .dark ? Color(red: 0.125, green: 0.121, blue: 0.137) : .surface
+  }
+
   var body: some View {
     GeometryReader { geometry in
       let compact = geometry.size.height < 600
@@ -77,6 +85,7 @@ private struct LoggerContent: View {
               provisionalSection
             } else {
               reviewContent(compact: compact)
+              if scrollSummary { reviewSummary }
             }
           }
           .disabled(model.isSaving || model.isClosing)
@@ -104,7 +113,7 @@ private struct LoggerContent: View {
         }
       }
     }
-    .background(Color.surface)
+    .background(sheetColor)
     .scrollDismissesKeyboard(.interactively)
     .animation(
       reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.4),
@@ -242,46 +251,78 @@ private struct LoggerContent: View {
   private var composer: some View {
     VStack(alignment: .leading, spacing: 20) {
       Text(model.isRestaurant ? "Restaurant meal" : "What did you eat?")
-        .font(.title2.weight(.semibold))
+        .font(.title.bold())
 
-      if model.isRestaurant {
-        restaurantPanel
-      } else if !dynamicTypeSize.isAccessibilitySize {
-        sourceTiles
-      }
+      if model.isRestaurant { restaurantPanel }
 
-      HStack(alignment: .bottom, spacing: 4) {
+      VStack(alignment: .leading, spacing: 8) {
         TextField(
           "What did you eat?", text: $model.state.text,
           prompt: Text(
             model.isRestaurant
               ? "Add details (optional), e.g. shared the fries"
-              : model.imageData == nil
-                ? "Or describe it, e.g. 150 g chicken and rice" : "Add details (optional)"),
+              : model.imageData == nil ? "Describe your meal" : "Add details (optional)"),
           axis: .vertical
         )
-        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1...10 : 2...6)
+        .font(.title3)
+        .lineLimit(1...6)
         .focused($isTextFocused)
         .accessibilityIdentifier("mealText")
-        .padding(.vertical, 16)
+        .id("composerInput")
+        if !model.isRestaurant && model.imageData == nil && model.state.text.isEmpty {
+          Text("Try “150 g chicken and rice”")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .onTapGesture { isTextFocused = true }
+        }
         if !model.isRestaurant {
-          Button("Choose from Photos", systemImage: "photo.on.rectangle") {
-            pickPhoto(.food)
+          HStack(spacing: 12) {
+            Button("Photo of food", systemImage: "camera") {
+              if CameraPicker.isAvailable {
+                photoTarget = .food
+                isCameraPresented = true
+              } else {
+                pickPhoto(.food)
+              }
+            }
+            .accessibilityIdentifier("attachCamera")
+            Button("Choose from Photos", systemImage: "photo.on.rectangle") {
+              pickPhoto(.food)
+            }
+            .accessibilityIdentifier("attachPhotos")
           }
+          .buttonStyle(PhotoButtonStyle())
           .labelStyle(.iconOnly)
           .font(.title3)
-          .frame(minWidth: 44, minHeight: 44)
-          .padding(.bottom, 6)
-          .accessibilityIdentifier("attachPhotos")
+          .padding(.top, 8)
         }
       }
-      .padding(.leading, 16)
-      .padding(.trailing, 6)
-      .background(Color.canvas, in: .rect(cornerRadius: 12))
+      .padding(16)
+      .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 24))
       .disabled(model.isEstimating)
-      .id("composerInput")
 
-      if dynamicTypeSize.isAccessibilitySize && !model.isRestaurant { sourceTiles }
+      if !model.isRestaurant {
+        VStack(spacing: 0) {
+          sourceRow("Scan label", systemImage: "doc.text.viewfinder", id: "attachScan") {
+            runAI {
+              if DocumentScanner.isAvailable {
+                isScannerPresented = true
+              } else {
+                pickPhoto(.label)
+              }
+            }
+          }
+          Divider().padding(.leading, 44)
+          sourceRow("Saved foods", systemImage: "books.vertical", id: "attachLibrary") {
+            isLibraryPresented = true
+          }
+          Divider().padding(.leading, 44)
+          sourceRow("Restaurant", systemImage: "fork.knife", id: "attachRestaurant") {
+            model.startRestaurant()
+          }
+        }
+        .disabled(model.isEstimating)
+      }
 
       if !model.isRestaurant, let data = model.imageData, let image = UIImage(data: data) {
         photoPreview(image)
@@ -306,38 +347,15 @@ private struct LoggerContent: View {
     .animation(.smooth, value: model.isEstimating)
   }
 
-  /// The four ways to start: a food photo, a nutrition label, a saved food, or a restaurant meal.
-  /// A 2 × 2 grid, or one column at accessibility sizes.
-  private var sourceTiles: some View {
-    let columns =
-      dynamicTypeSize.isAccessibilitySize
-      ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 12), GridItem(.flexible())]
-    return LazyVGrid(columns: columns, spacing: 12) {
-      sourceTile("Photo of food", systemImage: "camera", id: "attachCamera") {
-        if CameraPicker.isAvailable {
-          photoTarget = .food
-          isCameraPresented = true
-        } else {
-          pickPhoto(.food)
-        }
-      }
-      sourceTile("Scan label", systemImage: "doc.text.viewfinder", id: "attachScan") {
-        runAI {
-          if DocumentScanner.isAvailable {
-            isScannerPresented = true
-          } else {
-            pickPhoto(.label)
-          }
-        }
-      }
-      sourceTile("Saved foods", systemImage: "books.vertical", id: "attachLibrary") {
-        isLibraryPresented = true
-      }
-      sourceTile("Restaurant", systemImage: "fork.knife", id: "attachRestaurant") {
-        model.startRestaurant()
-      }
+  private struct PhotoButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+      configuration.label
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(.rect)
+        .foregroundStyle(Color.brandPrimary)
+        .opacity(configuration.isPressed ? 0.5 : 1)
+
     }
-    .disabled(model.isEstimating)
   }
 
   // MARK: Restaurant
@@ -368,7 +386,6 @@ private struct LoggerContent: View {
       }
       .accessibilityIdentifier("exitRestaurant")
     }
-    .disabled(model.isEstimating)
   }
 
   @ViewBuilder
@@ -446,28 +463,21 @@ private struct LoggerContent: View {
     }
   }
 
-  private func sourceTile(
+  private func sourceRow(
     _ title: LocalizedStringKey, systemImage: String, id: String, action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
-      Group {
-        if dynamicTypeSize.isAccessibilitySize {
-          Label(title, systemImage: systemImage)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-        } else {
-          VStack(spacing: 8) {
-            Image(systemName: systemImage).font(.title2).foregroundStyle(Color.brandPrimary)
-            Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
-          }
-          .frame(maxWidth: .infinity, minHeight: 88)
-          .padding(.vertical, 8)
-        }
+      HStack(spacing: 12) {
+        Image(systemName: systemImage).font(.title3).foregroundStyle(Color.brandPrimary)
+          .frame(minWidth: 32)
+        Text(title).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+        Spacer()
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+          .foregroundStyle(.secondary)
       }
-      .foregroundStyle(.primary)
-      .background(Color.canvas, in: .rect(cornerRadius: 12))
-      .contentShape(.rect(cornerRadius: 12))
+      .padding(.vertical, 8)
+      .frame(minHeight: 64)
+      .contentShape(.rect)
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier(id)
@@ -548,34 +558,38 @@ private struct LoggerContent: View {
 
   // MARK: Bottom bar
 
+  private var reviewSummary: some View {
+    let day = appModel.dayStore.merged(model.date)
+    let stacked = dynamicTypeSize.isAccessibilitySize
+    let layout =
+      stacked
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+    return VStack(alignment: .leading, spacing: 6) {
+      layout {
+        Text(
+          model.hasInvalidEdits
+            ? "Last valid total" : model.hasAIItems ? "Estimated total" : "Meal total"
+        )
+        .foregroundStyle(.secondary)
+        if !stacked { Spacer(minLength: 0) }
+        KcalText(value: model.totals.calories).font(.title.bold())
+      }
+      .accessibilityElement(children: .combine)
+      .accessibilityIdentifier("reviewTotal")
+      if let day {
+        // Exclude the current entry while a save is in progress.
+        DayImpact(
+          goals: day.goals, eaten: day.totals(excluding: model.state.entryId),
+          meal: model.totals, keyboardVisible: isKeyboardVisible)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
   private var bottomBar: some View {
     VStack(spacing: 8) {
-      if !isEntryVisible {
-        let day = appModel.dayStore.merged(model.date)
-        // While "Log meal" saves, the day already holds this entry; count it once.
-        let eaten = day?.totals(excluding: model.state.entryId) ?? .zero
-        let isStacked = dynamicTypeSize.isAccessibilitySize
-        VStack(alignment: .leading, spacing: 8) {
-          HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(
-              model.hasInvalidEdits
-                ? "Last valid total"
-                : isStacked ? "Total" : model.hasAIItems ? "Estimated total" : "Meal total"
-            )
-            .foregroundStyle(.secondary)
-            KcalText(value: model.totals.calories).font(.headline)
-          }
-          .accessibilityElement(children: .combine)
-          .accessibilityIdentifier("reviewTotal")
-          if let day {
-            DayImpact(
-              goals: day.goals, eaten: eaten, meal: model.totals,
-              isCompact: isShortSheet || isKeyboardVisible || isStacked,
-              isStacked: isStacked)
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-      }
+      if !isEntryVisible && !scrollSummary { reviewSummary }
       if model.hasInvalidEdits {
         Text("Correct the highlighted values before logging.")
           .font(.footnote)
@@ -614,11 +628,11 @@ private struct LoggerContent: View {
           }
           .font(.headline)
           .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
-          .frame(maxWidth: .infinity, minHeight: 44)
+          .frame(maxWidth: .infinity, minHeight: 28)
         }
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.capsule)
-        .controlSize(dynamicTypeSize.isAccessibilitySize ? .regular : .large)
+        .controlSize(.large)
         .disabled(isPrimaryDisabled)
         .accessibilityIdentifier("loggerPrimary")
         .accessibilityLabel(primaryAccessibilityLabel)
@@ -639,7 +653,7 @@ private struct LoggerContent: View {
     .padding(.horizontal, 24)
     .padding(.vertical, 12)
     .frame(maxWidth: .infinity)
-    .background(Color.surface)
+    .background(sheetColor)
     .overlay(alignment: .top) { if !isEntryVisible { Divider() } }
   }
 
@@ -717,17 +731,19 @@ private enum PhotoTarget {
   case after
 }
 
-/// The day after this meal (PET-111): a calorie bar with this meal as its own segment, the
-/// calories before → after against the target, and macro chips. Over a target always shows an
-/// icon and the word "over", never color alone. With no target, only the day's totals show.
+/// Show the balance and any overages first. Expand for the daily totals.
 private struct DayImpact: View {
   var goals: MacroTotals
   var eaten: MacroTotals
   var meal: MacroTotals
-  /// Keyboard up, short sheet or accessibility text: no "before →", and only macros that go over.
-  var isCompact: Bool
-  /// Accessibility text sizes: no bar, and the calorie line stacks.
-  var isStacked: Bool
+  var keyboardVisible: Bool
+  @State private var expanded = false
+  @Environment(\.colorScheme) private var scheme
+
+  private var amber: Color {
+    scheme == .dark
+      ? Color(red: 1, green: 0.76, blue: 0.48) : Color(red: 0.58, green: 0.25, blue: 0.03)
+  }
 
   private var after: MacroTotals { eaten + meal }
   private var hasTarget: Bool { goals.calories > 0 }
@@ -735,58 +751,71 @@ private struct DayImpact: View {
   private var caloriesLeft: Double { (goals.calories - after.calories).rounded() }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      if hasTarget && !isStacked {
-        ImpactBar(
-          goal: goals.calories, eaten: eaten.calories, meal: meal.calories, color: .brandPrimary)
+    let shown = expanded ? macros : macros.filter(\.isOver)
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
+          Group {
+            if !hasTarget {
+              Text("Today after logging: \(Self.format(after.calories)) kcal")
+            } else if caloriesLeft < 0 {
+              Text("\(Self.format(-caloriesLeft)) kcal over target").foregroundStyle(amber)
+            } else {
+              Text("\(Self.format(caloriesLeft)) kcal left after logging")
+            }
+          }
+          .font(.body.weight(.semibold))
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel("Calories after this meal")
+          .accessibilityValue(calorieValue)
+          .accessibilityIdentifier("dayRemaining")
+          if expanded {
+            Text("Before this meal: \(Self.format(eaten.calories)) kcal")
+            if hasTarget {
+              Text("After: \(Self.format(after.calories)) of \(Self.format(goals.calories)) kcal")
+            }
+          }
+        }
+        Spacer(minLength: 0)
+        Button {
+          expanded.toggle()
+        } label: {
+          Image(systemName: expanded ? "chevron.up" : "chevron.down")
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel("Daily nutrition")
+        .foregroundStyle(.secondary)
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        .accessibilityIdentifier("toggleDayDetails")
       }
-      calorieLine
-      macroChips
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .accessibilityElement(children: .contain)
-    .accessibilityIdentifier("dayImpact")
-  }
-
-  private var calorieLine: some View {
-    let layout =
-      isStacked
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-    return layout {
-      progressText
-      if hasTarget {
-        if !isStacked { Spacer(minLength: 0) }
-        balanceText.layoutPriority(1)
+      if !shown.isEmpty {
+        FlowLayout(spacing: 8) {
+          ForEach(shown) { macro in
+            if macro.isOver {
+              Text("\(macro.title) \(Self.format(macro.over)) g over")
+                .foregroundStyle(amber)
+                .fontWeight(.semibold)
+            } else if macro.goal > 0 {
+              Text("\(macro.title) \(Self.format(macro.total)) of \(Self.format(macro.goal)) g")
+            } else {
+              Text("\(macro.title) \(Self.format(macro.total)) g")
+            }
+          }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Macros after this meal")
+        .accessibilityValue(macroValue(shown))
+        .accessibilityIdentifier("dayMacros")
       }
     }
     .font(.subheadline)
-    .fontDesign(.rounded)
     .monospacedDigit()
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Calories after this meal")
-    .accessibilityValue(calorieValue)
-    .accessibilityIdentifier("dayRemaining")
-  }
-
-  /// "1,240 → 1,610 of 2,000 kcal", or "Today 1,240 → 1,610 kcal" with no target.
-  private var progressText: Text {
-    let before = Text("\(Self.format(eaten.calories)) →").foregroundStyle(.secondary)
-    let total = Text(Self.format(after.calories)).fontWeight(.semibold)
-    guard hasTarget else {
-      let today = Text("Today").foregroundStyle(.secondary)
-      let unit = Text("kcal").foregroundStyle(.secondary)
-      return Text("\(today) \(before) \(total) \(unit)")
-    }
-    let goal = Text("of \(Self.format(goals.calories)) kcal").foregroundStyle(.secondary)
-    return isCompact ? Text("\(total) \(goal)") : Text("\(before) \(total) \(goal)")
-  }
-
-  @ViewBuilder private var balanceText: some View {
-    if caloriesLeft < 0 {
-      Self.overText("\(Self.format(-caloriesLeft)) over")
-    } else {
-      Text("\(Text(Self.format(caloriesLeft)).fontWeight(.semibold)) left")
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("dayImpact")
+    .onChange(of: keyboardVisible) { _, visible in
+      if visible { expanded = false }
     }
   }
 
@@ -805,19 +834,6 @@ private struct DayImpact: View {
       localized:
         "\(Self.format(after.calories)) of \(Self.format(goals.calories)) kilocalories, \(balance)"
     )
-  }
-
-  @ViewBuilder private var macroChips: some View {
-    let shown = isCompact ? macros.filter(\.isOver) : macros
-    if !shown.isEmpty {
-      FlowLayout(spacing: 6) {
-        ForEach(shown) { MacroChip(macro: $0) }
-      }
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel("Macros after this meal")
-      .accessibilityValue(macroValue(shown))
-      .accessibilityIdentifier("dayMacros")
-    }
   }
 
   /// Over macros first, so VoiceOver reads what needs attention before the rest.
@@ -847,12 +863,6 @@ private struct DayImpact: View {
     ]
   }
 
-  static func overText(_ text: String) -> Text {
-    Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(text)")
-      .fontWeight(.semibold)
-      .foregroundStyle(Color.danger)
-  }
-
   static func format(_ value: Double) -> String {
     value.formatted(.number.precision(.fractionLength(0)))
   }
@@ -868,100 +878,4 @@ private struct ImpactMacro: Identifiable {
   /// Rounded grams over the goal; 0 with no goal.
   var over: Double { goal > 0 ? max(0, (total - goal).rounded()) : 0 }
   var isOver: Bool { over > 0 }
-}
-
-/// "Protein 71/140 g", or an outlined "⚠ Protein 11 g over".
-private struct MacroChip: View {
-  var macro: ImpactMacro
-
-  var body: some View {
-    Group {
-      if macro.isOver {
-        DayImpact.overText("\(macro.title) \(DayImpact.format(macro.over)) g over")
-          .padding(.horizontal, 8)
-          .padding(.vertical, 4)
-          .overlay(Capsule().strokeBorder(Color.danger, lineWidth: 1.5))
-      } else {
-        let total = Text(DayImpact.format(macro.total)).fontWeight(.semibold)
-        Text("\(macro.title) \(total)\(goalText)")
-          .padding(.horizontal, 8)
-          .padding(.vertical, 4)
-          .background(Color.track.opacity(0.5), in: .capsule)
-      }
-    }
-    .font(.caption)
-    .fontDesign(.rounded)
-    .monospacedDigit()
-  }
-
-  private var goalText: Text {
-    macro.goal > 0
-      ? Text("/\(DayImpact.format(macro.goal)) g").foregroundStyle(.secondary)
-      : Text(" g").foregroundStyle(.secondary)
-  }
-}
-
-/// Eaten so far (solid), this meal (striped) and the part over the goal (striped danger color,
-/// after a goal mark). The bar scales to the larger of the goal and the day after this meal.
-private struct ImpactBar: View {
-  var goal: Double
-  var eaten: Double
-  var meal: Double
-  var color: Color
-
-  var body: some View {
-    GeometryReader { geometry in
-      let total = eaten + meal
-      let scale = max(goal, total, 1)
-      let eatenIn = min(eaten, goal)
-      let mealIn = max(0, min(total, goal) - eaten)
-      let over = max(0, total - goal)
-      // 2 pt gaps between the parts come out of the width, so the parts stay on the track.
-      let gaps = CGFloat([eatenIn, mealIn, over].filter { $0 > 0 }.count - 1)
-      let width = max(0, geometry.size.width - 2 * max(gaps, 0))
-      HStack(spacing: 0) {
-        Rectangle().fill(color).frame(width: width * eatenIn / scale)
-        Stripes(color: color)
-          .frame(width: width * mealIn / scale)
-          .padding(.leading, eatenIn > 0 && mealIn > 0 ? 2 : 0)
-        Stripes(color: .danger)
-          .frame(width: width * over / scale)
-          .padding(.leading, over > 0 ? 2 : 0)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color.track)
-      .clipShape(.capsule)
-      .overlay(alignment: .leading) {
-        if over > 0 {
-          // The goal mark sits in the gap before the over part and reaches past the bar.
-          Capsule()
-            .fill(Color.primary)
-            .frame(width: 2, height: 14)
-            .offset(x: width * CGFloat(goal / scale) + 2 * max(gaps - 1, 0))
-        }
-      }
-    }
-    .frame(height: 8)
-    .accessibilityHidden(true)
-  }
-}
-
-/// Diagonal stripes on a light fill of the color: this meal, or the part over the goal.
-private struct Stripes: View {
-  var color: Color
-
-  var body: some View {
-    Canvas { context, size in
-      context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(color.opacity(0.4)))
-      var path = Path()
-      var x = -size.height
-      while x < size.width {
-        path.move(to: CGPoint(x: x, y: size.height))
-        path.addLine(to: CGPoint(x: x + size.height, y: 0))
-        x += 5
-      }
-      context.stroke(path, with: .color(color), lineWidth: 2.5)
-    }
-    .frame(height: 8)
-  }
 }
