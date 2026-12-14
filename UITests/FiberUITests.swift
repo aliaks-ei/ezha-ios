@@ -28,9 +28,17 @@ final class FiberUITests: HarnessTestCase {
     return element.exists && element.isHittable
   }
 
+  private func openNutrition() {
+    let details = app.buttons["todayNutrition"]
+    XCTAssertTrue(details.waitForExistence(timeout: 10))
+    XCTAssertTrue(reveal(details))
+    details.tap()
+  }
+
   func testTodayShowsFiberEaten() {
     for variant in variants {
       launch("todayFiber", dark: variant == "dark", large: variant == "large-text")
+      openNutrition()
       let line = element("fiberLine")
       XCTAssertTrue(line.waitForExistence(timeout: 10))
       XCTAssertEqual(line.value as? String, "18 grams eaten")
@@ -42,6 +50,7 @@ final class FiberUITests: HarnessTestCase {
   func testTodayPartialFiberIsALowerBound() {
     for variant in variants {
       launch("todayFiberPartial", dark: variant == "dark", large: variant == "large-text")
+      openNutrition()
       let line = element("fiberLine")
       XCTAssertTrue(line.waitForExistence(timeout: 10))
       XCTAssertEqual(line.value as? String, "At least 14 grams eaten. 1 meal has no fiber data")
@@ -52,6 +61,7 @@ final class FiberUITests: HarnessTestCase {
 
   func testTodayWithoutFiberDataIsNotZero() {
     launch("today")
+    openNutrition()
     let line = element("fiberLine")
     XCTAssertTrue(line.waitForExistence(timeout: 10))
     XCTAssertEqual(line.value as? String, "Not known. These meals have no fiber data")

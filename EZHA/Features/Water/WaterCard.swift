@@ -13,6 +13,8 @@ struct WaterCard: View {
   var setTarget: () -> Void
   /// Amount, status, and bar only: no buttons. For the entries sheet.
   var isCompact = false
+  var entryCount = 0
+  var showEntries: () -> Void = {}
 
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,18 +22,51 @@ struct WaterCard: View {
   private var status: Water.Status { Water.status(drunk: drunk, target: target) }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      let line =
-        typeSize.isAccessibilitySize
-        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-      line {
-        amount
-          .frame(maxWidth: typeSize.isAccessibilitySize ? nil : .infinity, alignment: .leading)
-        statusText
+    VStack(alignment: .leading, spacing: 6) {
+      if isCompact {
+        ViewThatFits(in: .horizontal) {
+          HStack {
+            amount
+            Spacer()
+            statusText
+          }
+          VStack(alignment: .leading) {
+            amount
+            statusText
+          }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("waterSummary")
+      } else {
+        let layout =
+          typeSize >= .xxLarge
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+          : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+          HStack(spacing: 6) {
+            Image(systemName: "drop.fill").foregroundStyle(Color.water)
+            Text("Water").font(.headline)
+          }
+          .accessibilityAddTraits(.isHeader)
+          if typeSize < .xxLarge { Spacer(minLength: 0) }
+          amount
+            .accessibilityLabel(summaryLabel)
+            .accessibilityIdentifier("waterSummary")
+          if entryCount > 0 {
+            Button(action: showEntries) {
+              Image(systemName: "chevron.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(entryCount == 1 ? "1 water entry" : "\(entryCount) water entries")
+            .accessibilityHint("Edit or delete water entries")
+            .accessibilityIdentifier("waterEntriesButton")
+          }
+        }
       }
-      .accessibilityElement(children: .combine)
-      .accessibilityIdentifier("waterSummary")
 
       if let target, target > 0 {
         bar(Water.progress(drunk: drunk, target: target))
@@ -41,22 +76,34 @@ struct WaterCard: View {
 
       if !isCompact { quickAdd }
     }
-    .padding(.vertical, 6)
+    .padding(.bottom, 4)
     .animation(
       reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.6, bounce: 0.15), value: drunk)
+  }
+
+  private var summaryLabel: Text {
+    let value = Water.number(drunk)
+    guard let target, target > 0 else { return Text("\(value) ml today") }
+    let total = Text("\(value) of \(Water.format(target))")
+    switch status {
+    case .noTarget: return total
+    case .left(let ml): return Text("\(total), \(Water.format(ml)) left")
+    case .over(let ml): return Text("\(total), \(Water.format(ml)) over")
+    case .reached: return Text("\(total), Target reached")
+    }
   }
 
   private var quickAdd: some View {
     FlowLayout(spacing: 8) {
       ForEach(Array(presets.enumerated()), id: \.element.id) { index, preset in
         chip(
-          title: Water.format(preset.amountMl), systemImage: "drop.fill",
+          title: Water.format(preset.amountMl),
           label: "Add \(preset.name), \(Water.format(preset.amountMl))",
           id: "waterQuickAdd\(index)"
         ) { add(preset) }
       }
       chip(
-        title: String(localized: "Other"), systemImage: "plus", label: "Add another amount",
+        title: String(localized: "Other"), label: "Add another amount",
         id: "waterOther", action: addOther)
     }
     .padding(.top, 2)
@@ -65,7 +112,7 @@ struct WaterCard: View {
   /// "1,250 of 2,000 ml", or "1,250 ml today" without a target.
   private var amount: some View {
     let value = Text(Water.number(drunk))
-      .font(.title.weight(.bold))
+      .font(isCompact ? .title.bold() : .body.weight(.semibold))
       .foregroundStyle(Color.primary)
     let rest =
       if let target, target > 0 {
@@ -77,7 +124,7 @@ struct WaterCard: View {
       .fontDesign(.rounded)
       .monospacedDigit()
       .contentTransition(.numericText(value: drunk))
-      .accessibilityIdentifier("waterAmount")
+
   }
 
   @ViewBuilder private var statusText: some View {
@@ -118,7 +165,7 @@ struct WaterCard: View {
           .frame(width: proxy.size.width * progress)
       }
     }
-    .frame(height: 10)
+    .frame(height: 6)
     .accessibilityHidden(true)
   }
 
@@ -141,13 +188,13 @@ struct WaterCard: View {
   }
 
   private func chip(
-    title: String, systemImage: String, label: LocalizedStringKey, id: String,
+    title: String, label: LocalizedStringKey, id: String,
     action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
       HStack(spacing: 6) {
-        Image(systemName: systemImage)
-          .foregroundStyle(systemImage == "plus" ? Color.primary : Color.water)
+        Image(systemName: "plus")
+          .foregroundStyle(Color.primary)
           .accessibilityHidden(true)
         Text(title)
           .foregroundStyle(Color.primary)
@@ -155,54 +202,14 @@ struct WaterCard: View {
       .font(.subheadline.weight(.semibold))
       .fontDesign(.rounded)
       .monospacedDigit()
-      .padding(.horizontal, 14)
+      .padding(.horizontal, 12)
       .frame(minHeight: 44)
-      .background(Color(.tertiarySystemFill), in: .capsule)
+      .background(Color.water.opacity(0.10), in: .capsule)
       .contentShape(.capsule)
     }
     // Borderless: each button in the row is its own tap target.
     .buttonStyle(.borderless)
     .accessibilityLabel(label)
     .accessibilityIdentifier(id)
-  }
-}
-
-/// "Water          4 entries ›". The button shows only when there are entries.
-struct WaterHeader: View {
-  var count: Int
-  var showEntries: () -> Void
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  var body: some View {
-    let layout =
-      typeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-    layout {
-      Text("Water")
-        .font(.title3.weight(.semibold))
-        .foregroundStyle(Color.primary)
-        .accessibilityAddTraits(.isHeader)
-      if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-      if count > 0 {
-        Button(action: showEntries) {
-          HStack(spacing: 4) {
-            Text(count == 1 ? "1 entry" : "\(count) entries")
-            Image(systemName: "chevron.right")
-              .font(.footnote.weight(.semibold))
-              .accessibilityHidden(true)
-          }
-          .font(.subheadline.weight(.medium))
-          .foregroundStyle(Color.brandPrimary)
-          .frame(minHeight: 44)
-          .contentShape(.rect)
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel(count == 1 ? "1 water entry" : "\(count) water entries")
-        .accessibilityHint("Edit or delete water entries")
-        .accessibilityIdentifier("waterEntriesButton")
-      }
-    }
-    .textCase(nil)
   }
 }

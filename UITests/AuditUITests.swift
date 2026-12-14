@@ -62,12 +62,23 @@ final class AuditUITests: HarnessTestCase {
     capture("audit-shell-large-text")
   }
 
+  func testComposerSources() {
+    for variant in ["light", "dark", "large-text"] {
+      launch("entry", dark: variant == "dark", large: variant == "large-text")
+      let camera = app.buttons["attachCamera"]
+      XCTAssertTrue(camera.waitForExistence(timeout: 10))
+      XCTAssertTrue(app.buttons["attachPhotos"].exists)
+      XCTAssertLessThan(camera.frame.maxY, app.buttons["attachScan"].frame.minY)
+      XCTAssertTrue(app.buttons["attachLibrary"].exists)
+      capture("composer-\(variant)")
+    }
+  }
+
   func testLoggerEntryAppearancesAndCloseDiscards() {
     appearances("entry", ready: "What did you eat?")
     let field =
       app.textFields["mealText"].exists
       ? app.textFields["mealText"] : app.textViews["mealText"]
-    app.swipeUp()
     field.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.25)).tap()
     field.typeText("Chicken 100 g")
     capture("audit-entry-large-text-keyboard")

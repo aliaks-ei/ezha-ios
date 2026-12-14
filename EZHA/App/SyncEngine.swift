@@ -14,6 +14,9 @@ final class SyncEngine {
   /// Called with the dates whose server data changed.
   @ObservationIgnored var onSynced: (@MainActor (Set<DateKey>) async -> Void)?
 
+  /// Update the day before the outbox drops the optimistic row. A nil entry means deletion.
+  @ObservationIgnored var onWaterCommitted: (@MainActor @Sendable (UUID, WaterEntry?) -> Void)?
+
   @ObservationIgnored private let processor: OutboxProcessor
   @ObservationIgnored private let drafts: DraftStore
   @ObservationIgnored private let clients: AppClients
@@ -92,6 +95,7 @@ final class SyncEngine {
     guard !isRunning else { return }
     isRunning = true
     let clients = clients
+    let commitWater = onWaterCommitted
     let changed = try? await processor.run { kind, data in
       switch kind {
       case .logEntry:
@@ -100,10 +104,13 @@ final class SyncEngine {
         guard let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else { return }
         try await clients.day.deleteEntry(id)
       case .saveWater:
-        try await clients.day.saveWater(JSONDecoder.ezha.decode(WaterEntry.self, from: data))
+        let entry = try JSONDecoder.ezha.decode(WaterEntry.self, from: data)
+        try await clients.day.saveWater(entry)
+        await commitWater?(entry.id, entry)
       case .deleteWater:
         guard let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else { return }
         try await clients.day.deleteWater(id)
+        await commitWater?(id, nil)
       }
     }
     isRunning = false

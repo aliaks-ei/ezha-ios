@@ -367,7 +367,9 @@ final class UXImprovementUITests: HarnessTestCase {
   func testOverTargetRemainsReadableAndNeutralInAllAppearances() {
     for variant in ["light", "dark", "large-text"] {
       launch("todayOver", dark: variant == "dark", large: variant == "large-text")
-      XCTAssertTrue(app.staticTexts["kcal over"].waitForExistence(timeout: 10))
+      let balance = app.descendants(matching: .any)["calorieBalance"]
+      XCTAssertTrue(balance.waitForExistence(timeout: 10))
+      XCTAssertTrue(balance.label.contains("kcal over"))
       capture("ux-over-target-\(variant)")
     }
   }

@@ -22,6 +22,7 @@ final class DayStore {
   private(set) var bundles: [DateKey: DayBundle] = [:]
   private(set) var states: [DateKey: LoadState] = [:]
 
+  @ObservationIgnored private var loads: [DateKey: UUID] = [:]
   @ObservationIgnored private let clients: AppClients
   @ObservationIgnored private let cache: FileCache
   @ObservationIgnored private let sync: SyncEngine
@@ -33,6 +34,9 @@ final class DayStore {
     self.clients = clients
     self.cache = cache
     self.sync = sync
+    sync.onWaterCommitted = { [weak self] id, entry in
+      self?.commitWater(id, entry: entry)
+    }
   }
 
   func state(for date: DateKey) -> LoadState { states[date] ?? .idle }
@@ -55,15 +59,33 @@ final class DayStore {
   /// Queued saves replace their server row (an edit) or add a row. Queued deletes hide it.
   private func mergedWater(_ water: [WaterEntry], on date: DateKey) -> [WaterEntry] {
     let deleted = sync.pendingWaterDeletes()
-    let pending = sync.pendingWater(on: date).map { entry in
+    // An edit can be queued while an earlier amount is already in flight.
+    var pendingIds = Set<UUID>()
+    let pending = sync.pendingWater(on: date).reversed().compactMap { entry -> WaterEntry? in
+      guard pendingIds.insert(entry.id).inserted else { return nil }
       var entry = entry
       entry.isPending = true
       return entry
     }
-    let pendingIds = Set(pending.map(\.id))
     return (pending + water.filter { !pendingIds.contains($0.id) })
       .filter { !deleted.contains($0.id) }
       .sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
+  }
+
+  /// A confirmed write must survive the interval before the next fetch, even if it fails.
+  private func commitWater(_ id: UUID, entry: WaterEntry?) {
+    guard
+      let date = entry?.date
+        ?? bundles.first(where: { day in
+          day.value.water.contains { $0.id == id }
+        })?.key, var bundle = bundles[date] ?? fallbackBundle(date)
+    else { return }
+    bundle.water.removeAll { $0.id == id }
+    if let entry { bundle.water.append(entry) }
+    // A request started before the write may still return the old amount.
+    loads[date] = nil
+    bundles[date] = bundle
+    states[date] = .loaded
   }
 
   /// Count of pending entries in the merged day, for the footnote.
@@ -83,20 +105,27 @@ final class DayStore {
 
   /// Shows the cached bundle at once, then fetches and writes the cache.
   func load(_ date: DateKey, force: Bool = false) async {
+    if !force, states[date] == .loading { return }
+    let request = UUID()
+    loads[date] = request
+    states[date] = .loading
     if bundles[date] == nil, let cached: DayBundle = await cache.read(FileCache.dayKey(date)) {
+      guard loads[date] == request else { return }
       bundles[date] = cached
     }
-    if !force, states[date] == .loading { return }
-    states[date] = .loading
+    guard loads[date] == request else { return }
     do {
       let bundle = try await clients.day.fetchDay(date)
+      guard loads[date] == request else { return }
       bundles[date] = bundle
       states[date] = .loaded
       await cache.write(bundle, for: FileCache.dayKey(date))
       if !bundle.targets.isEmpty { await cache.write(bundle.targets, for: "targets") }
     } catch is CancellationError {
+      guard loads[date] == request else { return }
       states[date] = .idle
     } catch {
+      guard loads[date] == request else { return }
       states[date] = .failed(error.localizedDescription)
     }
     updateSnapshot(date)
@@ -197,6 +226,7 @@ final class DayStore {
   }
 
   func clear() {
+    loads = [:]
     bundles = [:]
     states = [:]
   }
