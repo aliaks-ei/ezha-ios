@@ -235,7 +235,7 @@ final class UXImprovementUITests: HarnessTestCase {
     XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 10))
     for tab in ["Today", "Suggestions", "Library", "Settings"] {
       app.buttons[tab].firstMatch.tap()
-      let log = app.tabBars.buttons["Log meal"]
+      let log = app.buttons["Log meal"].firstMatch
       XCTAssertTrue(log.waitForExistence(timeout: 5))
       XCTAssertTrue(log.isHittable)
       capture("ux-shell-\(tab.lowercased())")

@@ -9,7 +9,14 @@ final class TodayUITests: HarnessTestCase {
     launch("today")
     let button = app.buttons["todayNutrition"]
     XCTAssertTrue(button.waitForExistence(timeout: 10))
-    XCTAssertTrue(app.descendants(matching: .any)["calorieBalance"].label.contains("kcal left"))
+    let calories = app.descendants(matching: .any)["calorieBalance"]
+    XCTAssertTrue(calories.label.contains("kcal left"))
+    for (name, eaten, left) in [("Protein", 40, 100), ("Carbs", 70, 150), ("Fat", 20, 50)] {
+      let macro = app.staticTexts.matching(identifier: name).element
+      XCTAssertTrue(macro.exists, "Missing nutrition summary for \(name)")
+      XCTAssertEqual(macro.label, "\(name), \(eaten) grams eaten, \(left) grams left")
+      XCTAssertGreaterThan(macro.frame.minY, calories.frame.maxY)
+    }
     let fiber = app.descendants(matching: .any)["fiberLine"]
     XCTAssertFalse(fiber.exists)
     button.tap()

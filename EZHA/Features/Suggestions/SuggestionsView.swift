@@ -201,32 +201,30 @@ struct SuggestionsView: View {
   }
 
   private var prepRow: some View {
-    let minutes = HStack(spacing: 4) {
-      TextField("Minutes", value: $prepMinutes, format: .number)
-        .keyboardType(.numberPad)
-        .multilineTextAlignment(.trailing)
-        .fixedSize()
-        .monospacedDigit()
-      Text("min").foregroundStyle(.secondary)
-    }
-    return Group {
-      if dynamicTypeSize.isAccessibilitySize {
-        VStack(alignment: .leading, spacing: 8) {
-          Text("Max prep")
-          HStack {
-            minutes
-            Spacer()
-            Stepper("Max prep", value: $prepMinutes, in: 5...240, step: 5).labelsHidden()
-          }
+    let layout =
+      dynamicTypeSize >= .xLarge
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+      : AnyLayout(HStackLayout(spacing: 8))
+    return layout {
+      Text("Max prep")
+      if dynamicTypeSize < .xLarge { Spacer(minLength: 0) }
+      AmountStepper(
+        accessibilityName: String(localized: "Max prep"),
+        canDecrease: prepMinutes > 5,
+        canIncrease: prepMinutes < SuggestionRules.prepRange.upperBound,
+        decrease: { prepMinutes = max(5, prepMinutes - 5) },
+        increase: { prepMinutes = SuggestionRules.clampPrep(prepMinutes + 5) }
+      ) {
+        HStack(spacing: 4) {
+          TextField("Minutes", value: $prepMinutes, format: .number)
+            .keyboardType(.numberPad)
+            .multilineTextAlignment(.trailing)
+            .monospacedDigit()
+            .frame(minWidth: 44, maxWidth: dynamicTypeSize >= .xxLarge ? 110 : 64, minHeight: 44)
+            .accessibilityIdentifier("prepMinutes")
+          Text("min").foregroundStyle(.secondary).fixedSize()
         }
-      } else {
-        Stepper(value: $prepMinutes, in: 5...240, step: 5) {
-          HStack {
-            Text("Max prep")
-            Spacer()
-            minutes
-          }
-        }
+        .padding(.horizontal, 8)
       }
     }
     .onChange(of: prepMinutes) { _, value in

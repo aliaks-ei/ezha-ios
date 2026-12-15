@@ -83,8 +83,7 @@ struct LoggerReviewItem: View {
           text: Binding(get: { item.gramsText }, set: { model.setGrams(item.id, $0) }),
           onStep: step, onFocusLost: commitGrams, unit: item.unit.label,
           accessibilityName: String(
-            localized: "Portion of \(item.loggerDisplayName) in \(item.unit.spokenName)"),
-          grouped: true
+            localized: "Portion of \(item.loggerDisplayName) in \(item.unit.spokenName)")
         )
       }
 
