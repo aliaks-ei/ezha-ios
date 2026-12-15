@@ -10,23 +10,13 @@ struct GramsField: View {
   var step: Double = LogItemMath.stepGrams
   var accessibilityName: String = String(localized: "Portion in grams")
 
-  var grouped = false
   @Environment(\.dynamicTypeSize) private var size
   @FocusState private var isFocused: Bool
-  @State private var increments = 0
-  @State private var decrements = 0
 
   var body: some View {
-    HStack(spacing: 4) {
-      Button {
-        decrements += 1
-        onStep(-step)
-      } label: {
-        Image(systemName: "minus").frame(minWidth: 44, minHeight: 44).contentShape(.rect)
-      }
-      .buttonRepeatBehavior(.enabled)
-      .accessibilityLabel("Decrease \(accessibilityName)")
-
+    AmountStepper(
+      accessibilityName: accessibilityName, decrease: { onStep(-step) }, increase: { onStep(step) }
+    ) {
       HStack(spacing: 2) {
         TextField("Amount", text: $text)
           .keyboardType(.decimalPad)
@@ -34,38 +24,64 @@ struct GramsField: View {
           .fontDesign(.rounded)
           .monospacedDigit()
           .focused($isFocused)
-          .fixedSize(horizontal: !grouped, vertical: true)
-          .frame(maxWidth: grouped ? (size >= .xxLarge ? 125 : 54) : nil)
+          .frame(maxWidth: size >= .xxLarge ? 125 : 64)
           .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
           .accessibilityLabel(accessibilityName)
         Text(unit).foregroundStyle(.secondary).lineLimit(1).fixedSize()
       }
       .frame(minWidth: 44, minHeight: 44)
-      .frame(maxWidth: grouped && size >= .xxLarge ? .infinity : nil)
+      .frame(maxWidth: size >= .xxLarge ? .infinity : nil)
       .padding(.horizontal, 8)
-      .background(grouped ? Color.clear : Color.canvas, in: .rect(cornerRadius: 8))
       .contentShape(.rect)
       .onTapGesture { isFocused = true }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("portionInputRegion")
-
-      Button {
-        increments += 1
-        onStep(step)
-      } label: {
-        Image(systemName: "plus").frame(minWidth: 44, minHeight: 44).contentShape(.rect)
-      }
-      .buttonRepeatBehavior(.enabled)
-      .accessibilityLabel("Increase \(accessibilityName)")
     }
-    .background(grouped ? Color(.tertiarySystemFill) : Color.clear, in: .capsule)
-    .fontWeight(grouped ? .semibold : nil)
-    .buttonStyle(.borderless)
-    .sensoryFeedback(.increase, trigger: increments)
-    .sensoryFeedback(.decrease, trigger: decrements)
     .onChange(of: isFocused) { _, focused in
       if !focused { onFocusLost() }
     }
+  }
+}
+
+/// Shared repeatable controls for quantities and time. The center stays directly editable.
+struct AmountStepper<Content: View>: View {
+  var accessibilityName: String
+  var canDecrease = true
+  var canIncrease = true
+  var decrease: () -> Void
+  var increase: () -> Void
+  @ViewBuilder var content: Content
+  @State private var increments = 0
+  @State private var decrements = 0
+
+  var body: some View {
+    HStack(spacing: 4) {
+      Button {
+        decrements += 1
+        decrease()
+      } label: {
+        Image(systemName: "minus").frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+      }
+      .disabled(!canDecrease)
+      .accessibilityLabel("Decrease \(accessibilityName)")
+
+      content
+
+      Button {
+        increments += 1
+        increase()
+      } label: {
+        Image(systemName: "plus").frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+      }
+      .disabled(!canIncrease)
+      .accessibilityLabel("Increase \(accessibilityName)")
+    }
+    .background(Color(.tertiarySystemFill), in: .capsule)
+    .fontWeight(.semibold)
+    .buttonRepeatBehavior(.enabled)
+    .buttonStyle(.borderless)
+    .sensoryFeedback(.increase, trigger: increments)
+    .sensoryFeedback(.decrease, trigger: decrements)
   }
 }
 

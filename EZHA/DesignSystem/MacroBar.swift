@@ -1,81 +1,60 @@
 import EZHAKit
 import SwiftUI
 
-/// One macro: remaining "left" or "over", a capsule bar, and "40 / 140 g eaten".
+/// Intake and balance stay visible together, even with large text.
 struct MacroBar: View {
-  var title: LocalizedStringKey
+  var title: LocalizedStringResource
   var goal: Double
   var eaten: Double
   var color: Color
-  var showIntake = false
-
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var hasAppeared = false
 
   private var remaining: Double { (goal - eaten).rounded() }
 
-  private var titleText: some View {
-    Text(title).font(.subheadline.weight(.semibold))
+  private func grams(_ amount: Double) -> String {
+    amount.formatted(.number.precision(.fractionLength(0)))
   }
 
-  private var remainingText: some View {
-    let value = Text("\(abs(remaining), format: .number.precision(.fractionLength(0))) g")
-      .fontWeight(.semibold)
-      .foregroundStyle(Color.primary)
-    let word = Text(remaining < 0 ? "over" : "left").foregroundStyle(.secondary)
-    return Text("\(value) \(word)")
-      .font(.subheadline)
-      .fontDesign(.rounded)
-      .monospacedDigit()
-      .contentTransition(.numericText(value: remaining))
+  private var spoken: String {
+    let name = String(localized: title)
+    let intake = String(localized: "\(name), \(grams(eaten)) grams eaten")
+    guard goal > 0 else { return intake }
+    let amount = grams(abs(remaining))
+    return remaining < 0
+      ? String(localized: "\(intake), \(amount) grams over")
+      : String(localized: "\(intake), \(amount) grams left")
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      titleText.foregroundStyle(.secondary)
-      if goal > 0 {
-        remainingText
-      } else {
-        Text("\(eaten, format: .number.precision(.fractionLength(0))) g eaten")
-      }
+    VStack(alignment: .leading, spacing: 5) {
+      Text(title).font(.subheadline.weight(.semibold))
+      Text("\(grams(goal > 0 ? abs(remaining) : eaten)) g")
+        .font(.system(.title2, design: .rounded, weight: .bold))
+        .monospacedDigit()
+      Text(goal <= 0 ? "eaten" : remaining < 0 ? "over" : "left")
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
       if goal > 0 {
         GeometryReader { proxy in
           let percent = Double(Macros.barPercent(eaten: eaten, target: goal)) / 100
-          ZStack(alignment: .leading) {
-            Capsule().fill(Color.track)
-            Capsule().fill(color)
-              .frame(width: proxy.size.width * (hasAppeared ? percent : 0))
-          }
+          Capsule().fill(Color.track)
+            .overlay(alignment: .leading) {
+              Capsule().fill(color).frame(width: proxy.size.width * percent)
+            }
         }
-        .frame(height: 6)
-        if showIntake {
-          Text(
-            "\(eaten, format: .number.precision(.fractionLength(0))) / \(goal, format: .number.precision(.fractionLength(0))) g eaten"
-          )
-          .font(.caption)
-          .fontDesign(.rounded)
-          .monospacedDigit()
+        .frame(height: 7)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: eaten)
+        Text("\(grams(eaten)) g eaten")
+          .font(.footnote)
           .foregroundStyle(.secondary)
-        }
+          .monospacedDigit()
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .animation(
-      reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.8, bounce: 0.15), value: eaten
-    )
-    .animation(
-      reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.8, bounce: 0.15),
-      value: hasAppeared
-    )
-    .onAppear { hasAppeared = true }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(title))
-    .accessibilityValue(
-      goal <= 0
-        ? Text("\(eaten, format: .number.precision(.fractionLength(0))) grams eaten")
-        : Text(
-          "\(eaten, format: .number.precision(.fractionLength(0))) of \(goal, format: .number.precision(.fractionLength(0))) grams eaten. \(abs(remaining), format: .number.precision(.fractionLength(0))) \(remaining < 0 ? "over" : "left")."
-        ))
+    .accessibilityRepresentation {
+      Text(verbatim: spoken)
+        .accessibilityIdentifier(String(localized: title))
+    }
   }
 }
 
