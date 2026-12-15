@@ -148,7 +148,7 @@ private struct DayContent: View {
             TargetButton(bundle: bundle, isToday: isToday) { isTargetSheetPresented = true }
           }
         }
-        .listRowBackground(Color.clear)
+        .listRowBackground(Color.surface)
         waterSection(bundle)
         entriesSection(bundle)
       } else if state == .loading || state == .idle {
@@ -323,46 +323,96 @@ private struct TargetButton: View {
   }
 }
 
-/// Show what remains first. Intake ratios and fiber are available on demand.
+/// Daily calorie balance and three equal macro columns.
 struct SummaryCard<Header: View>: View {
   var goals: MacroTotals
   var totals: MacroTotals
   var fiber: FiberSummary?
   @ViewBuilder var header: Header
-  @ScaledMetric(relativeTo: .largeTitle) private var balanceSize: CGFloat = 54
   @State private var expanded = false
   @Environment(\.dynamicTypeSize) private var size
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      let status = Macros.calorieStatus(goal: goals.calories, eaten: totals.calories)
-      let value = goals.calories > 0 ? status.value : totals.calories
-      let unit: LocalizedStringKey =
-        goals.calories <= 0 ? "kcal eaten" : status.isOver ? "kcal over" : "kcal left"
-      let number = Text(value, format: .number.precision(.fractionLength(0)))
-        .font(.system(size: balanceSize, weight: .bold, design: .rounded))
-        .monospacedDigit()
-        .contentTransition(.numericText(value: value))
-      let label = Text(unit).font(.title3.weight(.medium)).foregroundStyle(.secondary)
+    VStack(alignment: .leading, spacing: 14) {
       ViewThatFits(in: .horizontal) {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-          number
-          label
+        HStack(spacing: 12) {
+          header
+          detailsButton.fixedSize()
         }
-        VStack(alignment: .leading) {
-          number
-          label
+        VStack(alignment: .leading, spacing: 0) {
+          header
+          detailsButton
         }
       }
-      .accessibilityElement(children: .combine)
-      .accessibilityIdentifier("calorieBalance")
+      calorieBalance
+      Divider()
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .top, spacing: 14) { macros }
+        VStack(alignment: .leading, spacing: 16) { macros }
+      }
+      if expanded {
+        if let fiber { FiberLine(summary: fiber) }
+        if goals.protein > 0 || goals.carbs > 0 || goals.fat > 0 {
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Daily targets").font(.subheadline.weight(.semibold))
+            MacroLine(macros: goals).foregroundStyle(.secondary).font(.subheadline)
+          }
+        }
+      }
+    }
+    .padding(.bottom, 8)
+  }
 
-      let line =
-        size.isAccessibilitySize
-        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-        : AnyLayout(HStackLayout(spacing: 12))
-      line {
+  @ViewBuilder private var macros: some View {
+    MacroBar(title: "Protein", goal: goals.protein, eaten: totals.protein, color: .brandSecondary)
+    MacroBar(title: "Carbs", goal: goals.carbs, eaten: totals.carbs, color: .brandAccent)
+    MacroBar(title: "Fat", goal: goals.fat, eaten: totals.fat, color: .brandPrimary)
+  }
+
+  private var calorieBalance: some View {
+    let status = Macros.calorieStatus(goal: goals.calories, eaten: totals.calories)
+    let value = goals.calories > 0 ? status.value : totals.calories
+    let unit: LocalizedStringKey =
+      goals.calories <= 0 ? "kcal eaten" : status.isOver ? "kcal over" : "kcal left"
+    let number = Text(value, format: .number.precision(.fractionLength(0)))
+      .font(.system(.largeTitle, design: .rounded, weight: .bold))
+      .monospacedDigit()
+    let label = Text(unit).font(.headline)
+    let layout =
+      size.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+      : AnyLayout(HStackLayout(spacing: 16))
+    return layout {
+      if goals.calories > 0 {
+        let fraction = min(1, max(0, totals.calories / goals.calories))
+        ZStack {
+          Circle().stroke(Color.track, lineWidth: 8)
+          if fraction > 0 {
+            Circle().trim(from: 0, to: fraction)
+              .stroke(
+                AngularGradient(colors: [.brandPrimary, .brandAccent], center: .center),
+                style: StrokeStyle(lineWidth: 8, lineCap: .round)
+              )
+              .rotationEffect(.degrees(-90))
+          }
+          Image(systemName: "flame.fill")
+            .font(.system(size: 24)).foregroundStyle(Color.brandPrimary)
+        }
+        .frame(width: 56, height: 56)
+        .padding(4)
+        .accessibilityHidden(true)
+      }
+      VStack(alignment: .leading, spacing: 3) {
+        ViewThatFits(in: .horizontal) {
+          HStack(alignment: .firstTextBaseline, spacing: 6) {
+            number
+            label
+          }
+          VStack(alignment: .leading, spacing: 0) {
+            number
+            label
+          }
+        }
         if goals.calories > 0 {
           Text(
             "\(totals.calories, format: .number.precision(.fractionLength(0))) of \(goals.calories, format: .number.precision(.fractionLength(0))) kcal eaten"
@@ -370,48 +420,27 @@ struct SummaryCard<Header: View>: View {
           .font(.subheadline)
           .foregroundStyle(.secondary)
         }
-        if !size.isAccessibilitySize { Spacer(minLength: 0) }
-        header
       }
-      if goals.calories > 0 {
-        ProgressView(value: min(1, max(0, totals.calories / goals.calories)))
-          .tint(Color.brandPrimary)
-          .scaleEffect(x: 1, y: 2)
-          .accessibilityHidden(true)
-      }
-      let layout =
-        size >= .xxLarge
-        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-        : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-      layout {
-        MacroBar(
-          title: "Protein", goal: goals.protein, eaten: totals.protein, color: .brandSecondary,
-          showIntake: expanded)
-        MacroBar(
-          title: "Carbs", goal: goals.carbs, eaten: totals.carbs, color: .brandAccent,
-          showIntake: expanded)
-        MacroBar(
-          title: "Fat", goal: goals.fat, eaten: totals.fat, color: .brandPrimary,
-          showIntake: expanded)
-      }
-      .padding(.top, 12)
-      Button {
-        expanded.toggle()
-      } label: {
-        HStack {
-          Text("Nutrition details")
-          Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
-        }
-        .font(.subheadline.weight(.medium))
-        .frame(minHeight: 44)
-        .contentShape(.rect)
-      }
-      .buttonStyle(.plain)
-      .accessibilityIdentifier("todayNutrition")
-      .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-      if expanded, let fiber { FiberLine(summary: fiber) }
     }
-    .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: totals.calories)
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("calorieBalance")
+  }
+
+  private var detailsButton: some View {
+    Button {
+      expanded.toggle()
+    } label: {
+      HStack {
+        Text("Nutrition details")
+        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
+      }
+      .font(.subheadline.weight(.medium))
+      .frame(minHeight: 44)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("todayNutrition")
+    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
   }
 }
 

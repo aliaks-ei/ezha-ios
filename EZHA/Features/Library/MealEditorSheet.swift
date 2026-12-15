@@ -4,6 +4,7 @@ import SwiftUI
 /// Rename a saved meal and edit its ingredients. Saves with `save_meal`.
 struct MealEditorSheet: View {
   var meal: SavedFood
+  @Environment(\.dynamicTypeSize) private var size
   @Environment(AppModel.self) private var appModel
   @Environment(\.dismiss) private var dismiss
   @State private var name: String
@@ -42,14 +43,18 @@ struct MealEditorSheet: View {
             VStack(alignment: .leading, spacing: 6) {
               TextField("Ingredient", text: $item.name)
                 .font(.body.weight(.medium))
-              HStack {
+              let layout =
+                size >= .xLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 8))
+              layout {
                 VStack(alignment: .leading, spacing: 2) {
                   KcalText(value: LogItemMath.macros(item).calories).font(.subheadline)
                   MacroLine(macros: LogItemMath.macros(item))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
-                Spacer()
+                if size < .xLarge { Spacer(minLength: 0) }
                 GramsField(
                   text: $item.gramsText,
                   onStep: { delta in

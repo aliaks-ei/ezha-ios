@@ -10,14 +10,14 @@ final class MenuSuggestionsUITests: HarnessTestCase {
   func testSwitchingToEatOutSwapsPrepTimeForMenuPhotos() {
     launch("suggestions")
     XCTAssertTrue(app.buttons["getSuggestions"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.steppers.firstMatch.exists)
+    XCTAssertTrue(element("prepMinutes").exists)
     app.buttons["Eat out"].tap()
     XCTAssertTrue(element("addMenuPage").waitForExistence(timeout: 5))
-    XCTAssertFalse(app.steppers.firstMatch.exists)
+    XCTAssertFalse(element("prepMinutes").exists)
     // No menu photo yet, so there is nothing to suggest from.
     XCTAssertFalse(app.buttons["getMenuSuggestions"].isEnabled)
     app.buttons["Cook"].tap()
-    XCTAssertTrue(app.steppers.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(element("prepMinutes").waitForExistence(timeout: 5))
   }
 
   func testEmptyEatOutInAllAppearances() {

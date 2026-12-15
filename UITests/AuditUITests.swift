@@ -43,22 +43,34 @@ final class AuditUITests: HarnessTestCase {
 
   func testShellNavigationAndLogger() {
     launch("shell")
-    XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Log meal"].firstMatch.isHittable)
+    XCTAssertTrue(app.descendants(matching: .any)["calorieBalance"].waitForExistence(timeout: 10))
+    if UIDevice.current.userInterfaceIdiom == .phone {
+      let action = app.buttons["logMealAction"]
+      XCTAssertGreaterThanOrEqual(action.frame.width, 44)
+      XCTAssertEqual(action.frame.width, action.frame.height, accuracy: 1)
+      XCTAssertGreaterThanOrEqual(action.frame.minX, app.buttons["Settings"].firstMatch.frame.maxX)
+    }
     capture("audit-shell-light")
-    app.tabBars.buttons["Library"].tap()
+    app.buttons["Library"].firstMatch.tap()
     XCTAssertTrue(app.staticTexts["Greek yogurt"].firstMatch.waitForExistence(timeout: 10))
     capture("audit-shell-library")
-    app.tabBars.buttons["Settings"].tap()
+    app.buttons["Settings"].firstMatch.tap()
     XCTAssertTrue(app.staticTexts["Daily targets"].waitForExistence(timeout: 5))
-    app.tabBars.buttons["Log meal"].tap()
+    app.buttons["Log meal"].firstMatch.tap()
     XCTAssertTrue(app.buttons["loggerPrimary"].waitForExistence(timeout: 10))
     XCTAssertEqual(app.buttons["loggerPrimary"].label, "Estimate nutrition")
     capture("audit-shell-logger")
     launch("shell", dark: true)
-    XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Log meal"].firstMatch.isHittable)
+    XCTAssertTrue(app.descendants(matching: .any)["calorieBalance"].waitForExistence(timeout: 10))
     capture("audit-shell-dark")
     launch("shell", large: true)
-    XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Log meal"].firstMatch.isHittable)
+    XCTAssertTrue(app.descendants(matching: .any)["calorieBalance"].waitForExistence(timeout: 10))
     capture("audit-shell-large-text")
   }
 
